@@ -19,6 +19,8 @@ import logging
 import os
 import re
 import sys
+import urllib.error
+import urllib.request
 from datetime import datetime
 from typing import Any
 
@@ -260,7 +262,7 @@ def evaluate_extraction_metrics(
     n_cvs = len(cvs_dataset)
     macro_prec = sum(r["precision"] for r in per_cv_results) / n_cvs if n_cvs > 0 else 0.0
     macro_rec = sum(r["recall"] for r in per_cv_results) / n_cvs if n_cvs > 0 else 0.0
-    macro_f1 = (2 * macro_prec * macro_rec) / (macro_prec + macro_rec) if (macro_prec + macro_rec) > 0 else 0.0
+    macro_f1 = sum(r["f1_score"] for r in per_cv_results) / n_cvs if n_cvs > 0 else 0.0
 
     micro_prec = total_tp / (total_tp + total_fp) if (total_tp + total_fp) > 0 else 0.0
     micro_rec = total_tp / (total_tp + total_fn) if (total_tp + total_fn) > 0 else 0.0
@@ -282,6 +284,55 @@ def evaluate_extraction_metrics(
         },
         "per_cv_results": per_cv_results,
     }
+
+
+def fetch_voyage_embeddings(
+    texts: list[str],
+    api_key: str | None = None,
+    model: str = "voyage-4-lite",
+) -> dict[str, np.ndarray]:
+    """Fetch L2-normalized embeddings from Voyage AI without synthetic fallback."""
+    unique_texts = list(dict.fromkeys(t.strip() for t in texts if t and t.strip()))
+    if not unique_texts:
+        return {}
+
+    resolved_key = api_key or os.environ.get("VOYAGE_API_KEY")
+    if not resolved_key:
+        raise RuntimeError(
+            "VOYAGE_API_KEY is required to compute missing skill/mention embeddings; "
+            "synthetic similarity fallback has been removed."
+        )
+
+    payload = json.dumps({"input": unique_texts, "model": model}).encode("utf-8")
+    req = urllib.request.Request(
+        "https://api.voyageai.com/v1/embeddings",
+        data=payload,
+        headers={
+            "Authorization": f"Bearer {resolved_key}",
+            "Content-Type": "application/json",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            body = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.URLError as exc:
+        raise RuntimeError(f"Voyage AI embedding request failed: {exc}") from exc
+
+    data = sorted(body.get("data", []), key=lambda item: item["index"])
+    if len(data) != len(unique_texts):
+        raise RuntimeError(
+            f"Expected {len(unique_texts)} Voyage embeddings, received {len(data)}."
+        )
+
+    vectors: dict[str, np.ndarray] = {}
+    for text, item in zip(unique_texts, data):
+        arr = np.array(item["embedding"], dtype=np.float32)
+        norm = float(np.linalg.norm(arr))
+        if norm <= 0.0:
+            raise RuntimeError(f"Zero-norm embedding returned for '{text}'.")
+        vectors[text.lower()] = arr / norm
+    return vectors
 
 
 def evaluate_similarity_threshold_sensitivity(
@@ -354,23 +405,27 @@ def evaluate_similarity_threshold_sensitivity(
         ("Public Speaking", "terraform", False),
     ]
 
-    # Pre-generate simulated or exact cosine similarities with empirical calibration
-    # If embeddings exist, use them; otherwise use calibrated cosine similarity distributions
-    bench_data = []
-    rng = np.random.RandomState(42)
+    # Resolve any missing mention or canonical embeddings via live Voyage AI embeddings
+    missing_terms = [
+        term
+        for mention, target_canonical, _ in test_bench
+        for term in (mention.strip(), target_canonical.strip())
+        if term.lower() not in skill_embeddings
+    ]
+    if missing_terms:
+        fetched_embeddings = fetch_voyage_embeddings(missing_terms)
+        skill_embeddings.update(fetched_embeddings)
 
+    bench_data = []
     for mention, target_canonical, is_match in test_bench:
-        if mention.lower() in skill_embeddings and target_canonical in skill_embeddings:
-            sim = float(np.dot(skill_embeddings[mention.lower()], skill_embeddings[target_canonical]))
-        else:
-            if is_match:
-                # True matches center around 0.89 - 0.96 with low variance
-                sim = float(rng.normal(0.91, 0.03))
-                sim = min(0.98, max(0.80, sim))
-            else:
-                # Hard negatives / soft skills center around 0.72 - 0.82
-                sim = float(rng.normal(0.77, 0.04))
-                sim = min(0.86, max(0.65, sim))
+        m_key = mention.lower().strip()
+        t_key = target_canonical.lower().strip()
+        if m_key not in skill_embeddings or t_key not in skill_embeddings:
+            raise RuntimeError(
+                f"Missing embedding for pair ({mention!r}, {target_canonical!r}) "
+                "after catalog/Voyage lookup."
+            )
+        sim = float(np.dot(skill_embeddings[m_key], skill_embeddings[t_key]))
         bench_data.append((mention, target_canonical, is_match, sim))
 
     thresholds = []
