@@ -64,7 +64,7 @@ def weighted_jaccard_full(
 
     for cluster in clusters:
         cluster_norms = {n(s): s for s in cluster.centroid_skills}
-        union = set(cluster_norms.keys()) | set(user_norms.keys())
+        union = sorted(set(cluster_norms.keys()) | set(user_norms.keys()))
 
         numerator = 0.0
         denominator = 0.0
@@ -116,8 +116,8 @@ def weighted_jaccard_full(
                 user_score = (us.ict_score / 10.0) if use_ict else 1.0
                 denominator += w * user_score
 
-        # Prioritize gaps by market importance (weight * frequency) desc
-        gaps.sort(key=lambda g: g[2], reverse=True)
+        # Prioritize gaps deterministically by market importance (weight * frequency) desc, then name
+        gaps.sort(key=lambda g: (round(g[2], 10), g[0]), reverse=True)
         final_gaps = [(g[0], g[1]) for g in gaps]
 
         score = (numerator / denominator) if denominator > 0.0 else 0.0
@@ -128,7 +128,7 @@ def weighted_jaccard_full(
             skill_gaps=final_gaps,
         ))
 
-    results.sort(key=lambda r: r.affinity_score, reverse=True)
+    results.sort(key=lambda r: (-round(r.affinity_score, 10), r.cluster_name))
     return results
 
 
@@ -152,7 +152,7 @@ def simple_jaccard(
 
         score = len(intersection) / len(union) if union else 0.0
         matched = [cs.name for cs in cluster.centroid_skills if n(cs) in user_names]
-        gaps = [cs.name for cs in cluster.centroid_skills if n(cs) not in user_names]
+        gaps = sorted(cs.name for cs in cluster.centroid_skills if n(cs) not in user_names)
 
         results.append(AffinityResult(
             cluster_name=cluster.name,
@@ -161,7 +161,7 @@ def simple_jaccard(
             skill_gaps=[(g, _classify_gap(1.0, 1.0)) for g in gaps],
         ))
 
-    results.sort(key=lambda r: r.affinity_score, reverse=True)
+    results.sort(key=lambda r: (-round(r.affinity_score, 10), r.cluster_name))
     return results
 
 
@@ -191,7 +191,7 @@ def cosine_similarity(
 
         user_names = {n(s) for s in user_skills}
         matched = [cs.name for cs in cluster.centroid_skills if n(cs) in user_names]
-        gaps = [cs.name for cs in cluster.centroid_skills if n(cs) not in user_names]
+        gaps = sorted(cs.name for cs in cluster.centroid_skills if n(cs) not in user_names)
 
         results.append(AffinityResult(
             cluster_name=cluster.name,
@@ -200,7 +200,7 @@ def cosine_similarity(
             skill_gaps=[(g, _classify_gap(1.0, 1.0)) for g in gaps],
         ))
 
-    results.sort(key=lambda r: r.affinity_score, reverse=True)
+    results.sort(key=lambda r: (-round(r.affinity_score, 10), r.cluster_name))
     return results
 
 

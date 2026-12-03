@@ -231,7 +231,7 @@ def compute_metrics(
     n = len(cvs_dataset)
     macro_p = sum(r["precision"] for r in per_cv) / n if n > 0 else 0.0
     macro_r = sum(r["recall"] for r in per_cv) / n if n > 0 else 0.0
-    macro_f1 = (2 * macro_p * macro_r) / (macro_p + macro_r) if (macro_p + macro_r) > 0 else 0.0
+    macro_f1 = sum(r["f1_score"] for r in per_cv) / n if n > 0 else 0.0
 
     micro_p = total_tp / (total_tp + total_fp) if (total_tp + total_fp) > 0 else 0.0
     micro_r = total_tp / (total_tp + total_fn) if (total_tp + total_fn) > 0 else 0.0
