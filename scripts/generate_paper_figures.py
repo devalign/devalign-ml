@@ -155,7 +155,7 @@ def generate_figure_6(output_dirs: list[str]) -> Tuple[str, str]:
         "Conservative Safety Margin\n"
         r"against Semantic Drift ($F_1 \approx 0.89$)",
         xy=(0.88, 0.88),
-        xytext=(0.875, 0.40),
+        xytext=(0.902, 0.74),
         arrowprops=dict(
             arrowstyle="->",
             connectionstyle="arc3,rad=0.15",
@@ -324,7 +324,7 @@ def generate_figure_5(output_dirs: list[str], force_recompute: bool = False) -> 
 
     # Methodological / Quality Callout
     callout_text = (
-        r"$\mathbf{Clustering\;Parameters\;(RQ1):}$" "\n"
+        r"$\mathbf{Clustering\ Parameters\ (RQ1):}$" "\n"
         r"$\bullet$ Total Corpus: $N = 7{,}885$ job postings" "\n"
         r"$\bullet$ Discovered Specialties: $k = 115$ micro-clusters" "\n"
         r"$\bullet$ Consolidated Macro-Profiles: $23$" "\n"
